@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Karesansui — Japanese Sand Garden</title>
+<style>
+  :root { --ink: #1d1b18; --paper: rgba(246, 242, 233, 0.86); --line: rgba(29, 27, 24, 0.14); --accent: #8a3b24; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #c9c3b6; font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", Georgia, serif; color: var(--ink); }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(20, 16, 10, 0.32) 100%); }
+  #panel { position: fixed; top: 18px; left: 18px; width: 248px; padding: 16px 16px 14px; background: var(--paper); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+           border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 10px 40px rgba(0,0,0,0.18); transition: opacity .3s, transform .3s; }
+  body.ui-hidden #panel { opacity: 0; transform: translateX(-12px); pointer-events: none; }
+  h1 { margin: 0; font-size: 22px; font-weight: 500; letter-spacing: 0.08em; }
+  h1 small { display: block; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; opacity: .6; margin-top: 2px; font-family: system-ui, sans-serif; }
+  .sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-family: system-ui, -apple-system, sans-serif; font-size: 12px; }
+  .lbl { text-transform: uppercase; letter-spacing: .16em; font-size: 10px; opacity: .6; margin-bottom: 7px; display: flex; justify-content: space-between; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  button { font: inherit; font-size: 12px; padding: 6px 10px; border: 1px solid var(--line); background: rgba(255,255,255,0.55); color: var(--ink); border-radius: 3px; cursor: pointer; }
+  button:hover { background: #fff; }
+  button.on { background: var(--ink); color: #f6f2e9; border-color: var(--ink); }
+  .chip { padding: 5px 8px; font-size: 11.5px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 2px 0 8px; }
+  #selInfo { min-height: 14px; font-size: 11px; opacity: .75; margin-top: 6px; }
+  .help { font-size: 11px; line-height: 1.55; opacity: .72; }
+  .help b { font-weight: 600; }
+  #hideUi { position: fixed; right: 18px; top: 18px; font-family: system-ui, sans-serif; background: var(--paper); }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; background: #d9d3c6; font-size: 20px; letter-spacing: .3em; transition: opacity .8s; }
+  body.ready #loading { opacity: 0; pointer-events: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div class="vignette"></div>
+<div id="panel">
+  <h1>枯山水<small>Karesansui · dry garden</small></h1>
+  <div class="sec">
+    <div class="lbl">Tool</div>
+    <div class="row">
+      <button data-tool="rake" class="on">Rake</button>
+      <button data-tool="smooth">Smooth</button>
+      <button data-tool="stone">Place stone</button>
+    </div>
+  </div>
+  <div class="sec">
+    <div class="lbl">Rake <span><span id="tinesVal">7</span> tines · <span id="depthVal">11</span> mm</span></div>
+    <input id="tines" type="range" min="3" max="13" step="1" value="7" />
+    <input id="depth" type="range" min="4" max="20" step="1" value="11" />
+  </div>
+  <div class="sec">
+    <div class="lbl">Stones</div>
+    <div class="row" id="palette"></div>
+    <div id="selInfo"></div>
+  </div>
+  <div class="sec">
+    <div class="lbl">Garden <span>rings <input id="rings" type="number" min="1" max="8" value="4" style="width:34px;font-size:11px" /></span></div>
+    <div class="row">
+      <button id="pattern">Rake classic pattern</button>
+      <button id="smoothAll">Level sand</button>
+      <button id="clearStones">Clear stones</button>
+    </div>
+  </div>
+  <div class="sec">
+    <div class="lbl">Sun</div>
+    <input id="sunEl" type="range" min="3" max="75" step="0.5" value="27" />
+    <input id="sunAz" type="range" min="0" max="360" step="1" value="22" />
+  </div>
+  <div class="sec help">
+    <b>Left-drag</b> on the sand to rake — the head trails your hand.<br />
+    <b>Drag</b> a stone to move it · <b>wheel</b>/<b>Q E</b> rotate · <b>Del</b> remove<br />
+    <b>Right-drag</b> orbit · <b>Shift+right</b> pan · <b>wheel</b> zoom<br />
+    <b>1 2 3</b> switch tools · <b>H</b> hide panel
+  </div>
+</div>
+<button id="hideUi">Hide panel</button>
+<div id="loading">枯山水</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

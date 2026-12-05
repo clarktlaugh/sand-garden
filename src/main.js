@@ -14,7 +14,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.9;
+renderer.toneMappingExposure = 0.78;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -60,7 +60,7 @@ envScene.add(envSky);
 let envRT = null;
 
 const sunDir = new THREE.Vector3();
-const state = { elevation: 27, azimuth: 22 };
+const state = { elevation: 17, azimuth: 335 };
 
 function updateSun() {
   const phi = THREE.MathUtils.degToRad(90 - state.elevation);

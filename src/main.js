@@ -3,9 +3,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Sand } from './sand.js';
 import { Rake } from './rake.js';
 import { STONE_TYPES, createStone } from './stones.js';
-import { buildSurroundings } from './surroundings.js';
+import { buildGarden } from './garden.js';
+import { GARDEN, groundHeight } from './terrain.js';
 import { SkySystem, fmtTime } from './sky.js';
-import { Pond } from './water.js';
+import { Water } from './water.js';
 
 const BED_W = 8, BED_D = 5;
 
@@ -21,17 +22,17 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.03, 8000);
-camera.position.set(0.5, 3.1, 7.3);
+camera.position.set(2.4, 2.2, 11.6);
 
 const controls = new OrbitControls(camera, canvas);
-controls.target.set(0, -0.3, -0.2);
+controls.target.set(-0.6, 0, 2.6);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
 controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
 controls.minDistance = 0.6;
-controls.maxDistance = 16;
-controls.maxPolarAngle = Math.PI * 0.47;
+controls.maxDistance = 11;
+controls.maxPolarAngle = Math.PI * 0.5;
 controls.update();
 
 // ---------------- time-of-day sky + sun (ported from Motu Lagoon) ----------------
@@ -42,7 +43,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 3.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 const sc = sun.shadow.camera;
-sc.left = -10; sc.right = 10; sc.top = 10; sc.bottom = -10; sc.near = 1; sc.far = 80;
+sc.left = -19; sc.right = 19; sc.top = 19; sc.bottom = -19; sc.near = 1; sc.far = 90;
 sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
@@ -53,7 +54,8 @@ const state = { time: 15.6, heading: -30, playing: false, wind: 1 };
 function updateSun() {
   sky.setTime(state.time, THREE.MathUtils.degToRad(state.heading));
   const s = sky.sunDir;
-  sun.position.copy(s).multiplyScalar(40);
+  sun.target.position.set(0, 0, 5.5);
+  sun.position.copy(s).multiplyScalar(45).add(sun.target.position);
   sun.color.copy(sky.sunColor);
   sun.intensity = sky.sunIntensity;
   sun.visible = s.y > -0.02;
@@ -65,9 +67,8 @@ function updateSun() {
 // ---------------- sand, rake, surroundings ----------------
 const sand = new Sand(renderer, { width: BED_W, depth: BED_D, texPerMeter: 256 });
 scene.add(sand.mesh);
-const surroundings = buildSurroundings(scene, { bedW: BED_W, bedD: BED_D });
-const pondDef = surroundings.userData.pond;
-const pond = new Pond(renderer, sky, { level: pondDef.level, x0: pondDef.x0, x1: pondDef.x1, z0: pondDef.z0, z1: pondDef.z1 });
+const garden = buildGarden(scene, sky, { bedW: BED_W, bedD: BED_D });
+const pond = new Water(renderer, sky, { level: garden.waterLevel, geometry: garden.waterGeometry });
 const rake = new Rake(scene, sand);
 rake.setTines(7);
 rake.setVisible(false);
@@ -270,6 +271,19 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ---------------- loop ----------------
+// Keep the viewer inside the walls and below their tops, so nothing outside
+// the garden (other than the trees' crowns and the sky) can ever be seen.
+function confineCamera() {
+  const m = 0.55;
+  const c = camera.position, t = controls.target;
+  t.x = THREE.MathUtils.clamp(t.x, GARDEN.x0 + m, GARDEN.x1 - m);
+  t.z = THREE.MathUtils.clamp(t.z, GARDEN.z0 + m, GARDEN.z1 - m);
+  t.y = THREE.MathUtils.clamp(t.y, -0.3, GARDEN.wallH - 1.0);
+  c.x = THREE.MathUtils.clamp(c.x, GARDEN.x0 + m, GARDEN.x1 - m);
+  c.z = THREE.MathUtils.clamp(c.z, GARDEN.z0 + m, GARDEN.z1 - m);
+  c.y = THREE.MathUtils.clamp(c.y, groundHeight(c.x, c.z) + 0.3, GARDEN.wallH - 0.35);
+}
+
 function resize() {
   const pr = Math.min(window.devicePixelRatio, 2);
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -289,6 +303,7 @@ function frame() {
     updateSun();
   }
   controls.update();
+  confineCamera();
   rake.update(dt);
   sand.flush();
   sky.update(dt, scene);

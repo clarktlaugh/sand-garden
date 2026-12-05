@@ -1,7 +1,8 @@
-// Pond water. Shading adapted from the Motu Lagoon water shader: Snell refraction
+// Stream water. Shading adapted from the Motu Lagoon water shader: Snell refraction
 // of the bed (looked up in the opaque pass through its depth buffer), Beer-Lambert
 // absorption + in-scatter, Schlick Fresnel, GGX sun glint, and Motu's tileable
-// wind-ripple texture (slopes + laplacian), here rescaled for a sheltered pond.
+// wind-ripple texture (slopes + laplacian), here rescaled for a sheltered garden stream and
+// advected downstream with a flow map.
 // Added: planar reflections, so stones, walls and veranda mirror in the water.
 import * as THREE from 'three';
 
@@ -36,9 +37,12 @@ function makeRippleTexture(renderer) {
 }
 
 const VS = /* glsl */`
+attribute vec2 aFlow;
+varying vec2 vFlow;
 varying vec3 vWorld;
 varying float vViewDepth;
 void main(){
+  vFlow = aFlow;
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorld = wp.xyz;
   vec4 mv = viewMatrix * wp; vViewDepth = -mv.z;
@@ -53,7 +57,7 @@ uniform sampler2D tScene; uniform sampler2D tDepth; uniform sampler2D tRefl; uni
 uniform sampler2D tShadow; uniform mat4 uShadowMat; uniform float uShadowTexel; uniform float uHasShadow;
 uniform mat4 uReflMat; uniform vec2 uRes; uniform vec2 uNearFar;
 uniform vec3 uAbs; uniform vec3 uScat; uniform float uTime; uniform float uWind; uniform float uRipQS;
-varying vec3 vWorld; varying float vViewDepth;
+varying vec3 vWorld; varying float vViewDepth; varying vec2 vFlow;
 
 vec2 skyUV(vec3 d){ return vec2(atan(d.z,d.x)/(2.*PI)+.5, sqrt(clamp(d.y,0.,1.))); }
 vec3 skyL(vec3 d, float lod){ return textureLod(tSky, skyUV(d), lod).rgb; }
@@ -68,14 +72,25 @@ vec3 ripLayer(vec2 p, float L, float amp, float sp, float ang, float bias){
   vec3 r = (a+b)*0.7071;
   return vec3(c*r.x - s*r.y, s*r.x + c*r.y, r.z*uRipQS/L) * amp;
 }
-vec3 ripples(vec2 p){
-  // sheltered pond: short, gentle cat's-paws plus a slow long undulation
+vec3 ripplesAt(vec2 p){
+  // sheltered stream: short cat's-paws plus a slow long undulation
   vec3 r = ripLayer(p, 0.55, 0.030, 0.22, 0.9, 0.);
   r += ripLayer(p, 0.19, 0.022, 0.12, 1.7, 0.);
   r += ripLayer(p, 2.1, 0.022, 0.35, 1.15, 0.);
   // gusts: breeze patches drift across the surface
   float gust = smoothstep(0.35, 0.8, texture(tRipple, p*0.035 + vec2(uTime*0.006, uTime*0.004)).w*0.25 + 0.5);
   return r * uWind * (0.35 + 0.9*gust);
+}
+// running water: the surface texture is carried downstream (two-phase flow map)
+// plus current-driven boils that exist even without wind
+vec3 ripples(vec2 p){
+  float period = 3.0;
+  float ph0 = fract(uTime/period), ph1 = fract(uTime/period + 0.5);
+  vec2 f = vFlow * period;
+  vec3 a = ripplesAt(p - f*ph0) + ripLayer(p*1.0 - f*ph0, 0.33, 0.05*length(vFlow)*2.4, 0.0, 0.3, 0.);
+  vec3 b = ripplesAt(p - f*ph1 + vec2(0.37, 0.71)) + ripLayer(p - f*ph1 + vec2(0.37, 0.71), 0.33, 0.05*length(vFlow)*2.4, 0.0, 0.3, 0.);
+  float w = abs(2.0*ph0 - 1.0);
+  return mix(a, b, w);
 }
 float shadowAt(vec3 wp){
   if(uHasShadow < 0.5) return 1.;
@@ -154,8 +169,8 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-export class Pond {
-  constructor(renderer, sky, { level, x0, x1, z0, z1 }) {
+export class Water {
+  constructor(renderer, sky, { level, geometry }) {
     this.renderer = renderer;
     this.level = level;
     const rip = makeRippleTexture(renderer);
@@ -165,12 +180,10 @@ export class Pond {
       tShadow: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTexel: { value: 1 / 4096 }, uHasShadow: { value: 0 },
       uReflMat: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(0.1, 1000) },
       // pond water: tannin/algae tint (absorbs red strongly, some blue) and greenish in-scatter
-      uAbs: { value: new THREE.Vector3(1.5, 0.55, 0.75) }, uScat: { value: new THREE.Vector3(0.006, 0.024, 0.018) },
+      uAbs: { value: new THREE.Vector3(1.1, 0.38, 0.5) }, uScat: { value: new THREE.Vector3(0.006, 0.022, 0.02) },
       uTime: { value: 0 }, uWind: { value: 1 }, uRipQS: { value: rip.qs },
     };
-    const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2);
-    geo.translate((x0 + x1) / 2, level, (z0 + z1) / 2);
-    this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: this.uniforms }));
+    this.mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: this.uniforms, side: THREE.DoubleSide }));
     this.mesh.frustumCulled = false;
 
     this.copyMat = new THREE.ShaderMaterial({

@@ -1,7 +1,7 @@
 # 枯山水 · Karesansui — a Japanese dry sand garden in three.js
 
-A realistic, interactive zen garden: rake the gravel with your mouse and arrange procedurally
-generated stones. Everything — sand grit, rock minerals, lichen, moss, plaster, wood — is
+A realistic, interactive zen garden on an island in a pond: rake the gravel with your mouse, arrange
+procedurally generated stones, and move the sun through the day. Everything — sand grit, rock minerals, lichen, moss, plaster, wood — is
 procedural, so there are no image assets to download.
 
 ## Run it
@@ -31,8 +31,11 @@ Use a desktop browser with a dedicated GPU for best results.
 | Hide the panel | `H` |
 
 The panel also has rake width (tines) and groove depth, a **Rake classic pattern** button
-(straight lines with concentric rings around every stone), **Level sand**, and sun elevation and
-azimuth sliders. A low sun shows the most texture.
+(straight lines with concentric rings around every stone), and **Level sand**.
+
+**Time of day** runs the sun from dawn (05:54) to dusk (18:06). **Sun path heading** turns the sun's
+arc relative to the garden, **Breeze** sets the ripples on the pond, and **Play day** animates the
+whole day in about 100 seconds. A low sun shows the most texture in the raked gravel.
 
 ## How it works
 
@@ -51,8 +54,16 @@ azimuth sliders. A low sun shows the most texture.
 - **Stones**: noisy ellipsoids cut by fracture planes, slightly weathered (smoothed) and pitted, with a
   per-vertex cavity term. The shader is a solid (3D) texture evaluated in object space: mottling, mineral
   crystals, quartz veins, grime in cavities, rain streaks, lichen, moss cushions, and a damp band at the sand line.
-- **Lighting**: physical sky, with the sun driving both the directional light (4096² soft shadows) and a
-  PMREM environment map. ACES tone mapping.
+- **Time-of-day lighting** (ported from the Motu Lagoon project): the sun follows a tilted arc set by
+  clock time. Its colour comes from atmospheric transmittance (Rayleigh, Mie and ozone). The sky is a
+  single-scattering atmosphere with trade-wind cumulus, marched progressively into a panorama. That
+  panorama is the sky dome, and it is also prefiltered into the environment light. Exposure adapts to
+  the sky's irradiance, the same way Motu does it.
+- **Pond water** (shading adapted from Motu's water shader): the opaque scene is rendered to an HDR
+  target with a depth texture. The water then refracts the pond bed through it, with Beer–Lambert
+  absorption and green in-scatter, Schlick Fresnel, a GGX sun glint (shadowed by the sun's shadow map)
+  and Motu's tileable wind-ripple texture with drifting gusts. Planar reflections (a mirrored camera
+  with an oblique clip plane) reflect the stones, walls and veranda.
 
 ## Files
 
@@ -62,7 +73,9 @@ src/main.js         scene, lighting, input, UI wiring
 src/sand.js         heightfield, rake stamping, pattern generator, sand material
 src/rake.js         rake model + tractrix controller
 src/stones.js       procedural stone geometry + rock material
-src/surroundings.js kerb, pebbles, walls, veranda
-src/materials.js    wood, plaster, ground shaders
+src/surroundings.js kerbs, pond bank and floor, bank rocks, lily pads, walls, veranda
+src/sky.js          time-of-day sun, atmosphere + clouds, IBL (from Motu Lagoon)
+src/water.js        pond water, planar reflection, render pipeline
+src/materials.js    wood, plaster, ground, pond-floor shaders
 src/noise*.js       CPU simplex noise / GLSL noise helpers
 ```

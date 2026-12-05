@@ -121,3 +121,42 @@ export function makeGroundMaterial() {
   mat.customProgramCacheKey = () => 'ground';
   return mat;
 }
+
+// Pond bed: dark silt with scattered gravel and pebbles, patches of algae.
+export function makePondFloorMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vFP;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vFP = (modelMatrix * vec4(position, 1.0)).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vFP; float gFH;
+        ${NOISE_GLSL}
+        vec3 perturbNormalPhys(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir) {
+          vec3 sx = dFdx(surf_pos); vec3 sy = dFdy(surf_pos);
+          vec3 R1 = cross(sy, surf_norm); vec3 R2 = cross(surf_norm, sx);
+          float det = dot(sx, R1) * faceDir;
+          return normalize(abs(det) * surf_norm - sign(det) * (dHdxy.x * R1 + dHdxy.y * R2));
+        }`)
+      .replace('#include <map_fragment>', `
+        vec2 p = vFP.xz;
+        vec3 silt = mix(vec3(0.075, 0.068, 0.05), vec3(0.12, 0.105, 0.075), fbm2(p * 1.7));
+        float f1, edge, id; vec2 toC;
+        voronoi2(p * 22.0, f1, edge, toC, id);
+        float peb = smoothstep(0.42, 0.3, f1) * step(0.55, fract(id * 7.3));
+        vec3 pc = mix(vec3(0.07, 0.07, 0.065), vec3(0.22, 0.21, 0.19), fract(id * 19.1));
+        vec3 col = mix(silt, pc, peb);
+        float alg = smoothstep(0.45, 0.7, fbm2(p * 0.9 + 3.0));
+        col = mix(col, vec3(0.05, 0.08, 0.02), alg * 0.75);
+        col *= 0.8 + 0.4 * vnoise2(p * 140.0);
+        diffuseColor.rgb = col;
+        gFH = peb * 0.006 * (1.0 - f1 * f1 * 4.0) + 0.002 * fbm2(p * 9.0);`)
+      .replace('#include <normal_fragment_maps>', `
+        normal = perturbNormalPhys(-vViewPosition, normal, vec2(dFdx(gFH), dFdy(gFH)), faceDirection);`);
+  };
+  mat.customProgramCacheKey = () => 'pondfloor';
+  return mat;
+}

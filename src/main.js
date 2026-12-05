@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Sky } from 'three/addons/objects/Sky.js';
 import { Sand } from './sand.js';
 import { Rake } from './rake.js';
 import { STONE_TYPES, createStone } from './stones.js';
 import { buildSurroundings } from './surroundings.js';
+import { SkySystem, fmtTime } from './sky.js';
+import { Pond } from './water.js';
 
 const BED_W = 8, BED_D = 5;
 
@@ -20,10 +21,10 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.03, 8000);
-camera.position.set(0.7, 1.95, 5.9);
+camera.position.set(0.5, 3.1, 7.3);
 
 const controls = new OrbitControls(camera, canvas);
-controls.target.set(0, 0, 0.1);
+controls.target.set(0, -0.3, -0.2);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
@@ -33,63 +34,44 @@ controls.maxDistance = 16;
 controls.maxPolarAngle = Math.PI * 0.47;
 controls.update();
 
-// ---------------- sky + sun ----------------
-const sky = new Sky();
-sky.scale.setScalar(5000);
-scene.add(sky);
-const skyU = sky.material.uniforms;
-skyU.turbidity.value = 5.5;
-skyU.rayleigh.value = 1.4;
-skyU.mieCoefficient.value = 0.004;
-skyU.mieDirectionalG.value = 0.82;
+// ---------------- time-of-day sky + sun (ported from Motu Lagoon) ----------------
+const sky = new SkySystem(renderer);
+scene.add(sky.dome);
 
 const sun = new THREE.DirectionalLight(0xffffff, 3.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 const sc = sun.shadow.camera;
-sc.left = -7; sc.right = 7; sc.top = 7; sc.bottom = -7; sc.near = 1; sc.far = 60;
+sc.left = -10; sc.right = 10; sc.top = 10; sc.bottom = -10; sc.near = 1; sc.far = 80;
 sun.shadow.bias = -0.0002;
-sun.shadow.normalBias = 0.015;
+sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
+renderer.shadowMap.autoUpdate = false;
 
-const pmrem = new THREE.PMREMGenerator(renderer);
-const envScene = new THREE.Scene();
-const envSky = new Sky();
-envSky.scale.setScalar(1000);
-envScene.add(envSky);
-let envRT = null;
-
-const sunDir = new THREE.Vector3();
-const state = { elevation: 17, azimuth: 335 };
+const state = { time: 15.6, heading: -30, playing: false, wind: 1 };
 
 function updateSun() {
-  const phi = THREE.MathUtils.degToRad(90 - state.elevation);
-  const theta = THREE.MathUtils.degToRad(state.azimuth);
-  sunDir.setFromSphericalCoords(1, phi, theta);
-  skyU.sunPosition.value.copy(sunDir);
-  sun.position.copy(sunDir).multiplyScalar(30);
-  // warmer, dimmer light near the horizon
-  const e = Math.max(0, state.elevation);
-  const warm = THREE.MathUtils.clamp(1 - (e - 4) / 40, 0, 1);
-  sun.color.setRGB(1, 0.96 - 0.2 * warm, 0.9 - 0.4 * warm);
-  sun.intensity = 3.9 * THREE.MathUtils.smoothstep(e, 0, 10);
-  sand.setSunDir(sunDir);
-  // environment lighting from the same sky
-  for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) envSky.material.uniforms[k].value = skyU[k].value;
-  envSky.material.uniforms.sunPosition.value.copy(sunDir);
-  if (envRT) envRT.dispose();
-  envRT = pmrem.fromScene(envScene, 0, 0.1, 2000);
-  scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.42;
+  sky.setTime(state.time, THREE.MathUtils.degToRad(state.heading));
+  const s = sky.sunDir;
+  sun.position.copy(s).multiplyScalar(40);
+  sun.color.copy(sky.sunColor);
+  sun.intensity = sky.sunIntensity;
+  sun.visible = s.y > -0.02;
+  renderer.toneMappingExposure = sky.exposure;
+  sand.setSunDir(s.y > 0.01 ? s : new THREE.Vector3(s.x, 0.01, s.z));
+  $('timeVal').textContent = fmtTime(state.time);
 }
 
 // ---------------- sand, rake, surroundings ----------------
 const sand = new Sand(renderer, { width: BED_W, depth: BED_D, texPerMeter: 256 });
 scene.add(sand.mesh);
-buildSurroundings(scene, { bedW: BED_W, bedD: BED_D });
+const surroundings = buildSurroundings(scene, { bedW: BED_W, bedD: BED_D });
+const pondDef = surroundings.userData.pond;
+const pond = new Pond(renderer, sky, { level: pondDef.level, x0: pondDef.x0, x1: pondDef.x1, z0: pondDef.z0, z1: pondDef.z1 });
 const rake = new Rake(scene, sand);
 rake.setTines(7);
 rake.setVisible(false);
+const $ = (id) => document.getElementById(id);
 updateSun();
 
 // ---------------- stones ----------------
@@ -132,7 +114,6 @@ sand.renderMask(stones);
 sand.rakePattern(stones);
 
 // ---------------- UI ----------------
-const $ = (id) => document.getElementById(id);
 let tool = 'rake';
 let stoneType = 'granite';
 let selected = null;
@@ -160,8 +141,14 @@ function setTool(t) {
 document.querySelectorAll('[data-tool]').forEach((b) => (b.onclick = () => setTool(b.dataset.tool)));
 $('tines').oninput = (e) => { rake.setTines(+e.target.value); $('tinesVal').textContent = e.target.value; };
 $('depth').oninput = (e) => { sand.grooveDepth = +e.target.value / 1000; $('depthVal').textContent = e.target.value; };
-$('sunEl').oninput = (e) => { state.elevation = +e.target.value; updateSunSoon(); };
-$('sunAz').oninput = (e) => { state.azimuth = +e.target.value; updateSunSoon(); };
+$('tod').oninput = (e) => { state.time = +e.target.value; updateSunSoon(); };
+$('heading').oninput = (e) => { state.heading = +e.target.value; updateSunSoon(); };
+$('breeze').oninput = (e) => { pond.uniforms.uWind.value = +e.target.value; };
+$('play').onclick = () => {
+  state.playing = !state.playing;
+  $('play').textContent = state.playing ? 'Pause day' : 'Play day';
+  $('play').classList.toggle('on', state.playing);
+};
 $('pattern').onclick = () => { sand.renderMask(stones); sand.rakePattern(stones, { rings: +$('rings').value }); };
 $('smoothAll').onclick = () => sand.rakePattern(stones, { mode: 1 });
 $('clearStones').onclick = () => { [...stones].forEach(removeStone); };
@@ -283,22 +270,36 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ---------------- loop ----------------
-window.addEventListener('resize', () => {
+function resize() {
+  const pr = Math.min(window.devicePixelRatio, 2);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-});
+  pond.setSize(Math.round(window.innerWidth * pr), Math.round(window.innerHeight * pr));
+}
+window.addEventListener('resize', resize);
+resize();
 const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
+  if (state.playing) {
+    state.time += dt * 0.12;            // ~100 s from dawn to dusk
+    if (state.time > 18.1) state.time = 5.9;
+    $('tod').value = state.time;
+    updateSun();
+  }
   controls.update();
   rake.update(dt);
   sand.flush();
-  renderer.render(scene, camera);
+  sky.update(dt, scene);
+  pond.render(scene, camera, sun, dt, {
+    // no sun disc in the mirror (the water shader adds its own glint)
+    onReflect: (on) => { sky.domeMat.uniforms.uDisc.value = on ? 0 : 1; },
+  });
   requestAnimationFrame(frame);
 }
 frame();
 document.body.classList.add('ready');
 
 // exposed for debugging / automated checks
-window.__garden = { renderer, scene, camera, sand, rake, stones, controls, state, updateSun };
+window.__garden = { renderer, scene, camera, sand, rake, stones, controls, state, updateSun, sky, pond };

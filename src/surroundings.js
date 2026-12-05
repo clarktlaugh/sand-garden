@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { mulberry32, createNoise3D, fbm3 } from './noise.js';
 import { makeStoneGeometry, makeStoneMaterial } from './stones.js';
-import { makeWoodMaterial, makePlasterMaterial, makeGroundMaterial } from './materials.js';
+import { makeWoodMaterial, makePlasterMaterial, makeGroundMaterial, makePondFloorMaterial } from './materials.js';
 
 // Rough-hewn granite kerb block
 function curbGeometry(len, w, h, seed) {
   const rng = mulberry32(seed);
   const noise = createNoise3D(rng);
   const seg = Math.max(8, Math.round(len * 40));
-  const g = new THREE.BoxGeometry(len, h, w, seg, 8, 8);
+  const g = new THREE.BoxGeometry(len, h, w, seg, Math.max(8, Math.round(h * 50)), 8);
   const p = g.attributes.position;
   const v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -33,16 +33,28 @@ export function buildSurroundings(scene, { bedW, bedD }) {
   scene.add(group);
   const hw = bedW / 2, hd = bedD / 2;
 
-  // ---- ground outside the bed ----
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), makeGroundMaterial());
+  // ---- pond: bed is an island; water fills the courtyard up to a stone bank ----
+  const pond = { x0: -6.6, x1: 6.6, z0: -5.3, z1: 4.4, floor: -0.55, level: -0.12 };
+  const shape = new THREE.Shape();
+  shape.moveTo(-40, -40); shape.lineTo(40, -40); shape.lineTo(40, 40); shape.lineTo(-40, 40); shape.lineTo(-40, -40);
+  const hole = new THREE.Path();
+  // ShapeGeometry lies in XY; after rotateX(-90deg) shape-y becomes -z
+  hole.moveTo(pond.x0, -pond.z1); hole.lineTo(pond.x0, -pond.z0); hole.lineTo(pond.x1, -pond.z0); hole.lineTo(pond.x1, -pond.z1); hole.lineTo(pond.x0, -pond.z1);
+  shape.holes.push(hole);
+  const ground = new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2), makeGroundMaterial());
   ground.position.y = -0.03;
   ground.receiveShadow = true;
   group.add(ground);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(pond.x1 - pond.x0 + 0.4, pond.z1 - pond.z0 + 0.4).rotateX(-Math.PI / 2), makePondFloorMaterial());
+  floor.position.set((pond.x0 + pond.x1) / 2, pond.floor, (pond.z0 + pond.z1) / 2);
+  floor.receiveShadow = true;
+  group.add(floor);
+  group.userData.pond = pond;
 
   // ---- granite kerb around the bed ----
   const curbMat = makeStoneMaterial('granite', 7, { lichen: 0.25, colA: '#86827b', colB: '#77736d', speckAmt: 0.8, mottle: 1.2 });
   curbMat.userData.uniforms.uGroundY.value = -0.03;
-  const cw = 0.16, ch = 0.16, top = 0.045;
+  const cw = 0.16, ch = 0.7, top = 0.045;
   const addCurbRun = (x0, z0, x1, z1, seedBase) => {
     const L = Math.hypot(x1 - x0, z1 - z0);
     const nBlocks = Math.max(1, Math.round(L / 1.35));
@@ -63,28 +75,67 @@ export function buildSurroundings(scene, { bedW, bedD }) {
   addCurbRun(-hw - o, -hd, -hw - o, hd, 300);
   addCurbRun(hw + o, -hd, hw + o, hd, 400);
 
-  // ---- river pebble drip-line in front of the veranda ----
-  const pebMat = makeStoneMaterial('river', 3, { lichen: 0, vein: 0.3, colA: '#4b4946', colB: '#2f2e2c', rough: 0.5 });
-  pebMat.userData.uniforms.uGroundY.value = -0.06;
-  const stripZ0 = hd + cw + 0.02, stripZ1 = stripZ0 + 0.6;
-  const rng = mulberry32(42);
-  const geos = [0, 1, 2, 3].map((k) => makeStoneGeometry('river', 500 + k, 6));
-  const perGeo = 900;
-  const dummy = new THREE.Object3D();
-  for (const g of geos) {
-    const im = new THREE.InstancedMesh(g, pebMat, perGeo);
-    for (let i = 0; i < perGeo; i++) {
-      const s = 0.035 + rng() * 0.045;
-      dummy.position.set(-hw - 0.6 + rng() * (bedW + 1.2), -0.035 + rng() * 0.012, stripZ0 + rng() * (stripZ1 - stripZ0));
-      dummy.rotation.set((rng() - 0.5) * 0.4, rng() * Math.PI * 2, (rng() - 0.5) * 0.4);
-      dummy.scale.set(s, s * (0.8 + rng() * 0.4), s);
-      dummy.updateMatrix();
-      im.setMatrixAt(i, dummy.matrix);
+  // ---- outer pond bank: cut granite edging ----
+  const bankTop = -0.0;
+  const bankH = 0.62;
+  const addBankRun = (x0, z0, x1, z1, seedBase) => {
+    const L = Math.hypot(x1 - x0, z1 - z0);
+    const nBlocks = Math.max(1, Math.round(L / 1.2));
+    const bl = L / nBlocks;
+    for (let i = 0; i < nBlocks; i++) {
+      const t = (i + 0.5) / nBlocks;
+      const m = new THREE.Mesh(curbGeometry(bl - 0.012, 0.22, bankH, seedBase + i), curbMat);
+      m.position.set(x0 + (x1 - x0) * t, bankTop - bankH / 2, z0 + (z1 - z0) * t);
+      m.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
+      m.castShadow = true; m.receiveShadow = true;
+      group.add(m);
     }
-    im.receiveShadow = true;
-    im.castShadow = false;
-    group.add(im);
+  };
+  addBankRun(pond.x0 - 0.11, pond.z0 - 0.11, pond.x1 + 0.11, pond.z0 - 0.11, 600);
+  addBankRun(pond.x0 - 0.11, pond.z1 + 0.11, pond.x1 + 0.11, pond.z1 + 0.11, 700);
+  addBankRun(pond.x0 - 0.11, pond.z0, pond.x0 - 0.11, pond.z1, 800);
+  addBankRun(pond.x1 + 0.11, pond.z0, pond.x1 + 0.11, pond.z1, 900);
+
+  // ---- natural rocks along the water's edge, partly submerged ----
+  const rng = mulberry32(42);
+  const bankRocks = [
+    ['granite', -6.0, -4.65, 1.05], ['river', -5.3, -4.95, 0.7], ['mossy', 5.85, -4.55, 1.1], ['granite', 6.15, -3.6, 0.75],
+    ['basalt', -6.15, 1.2, 0.85], ['river', -6.2, 2.05, 0.65], ['mossy', 6.0, 2.6, 0.95], ['tall', 5.45, 3.35, 0.45],
+    ['flat', 2.2, -4.95, 0.9], ['river', -1.8, -5.0, 0.6],
+  ];
+  bankRocks.forEach(([type, x, z, size], i) => {
+    const g = makeStoneGeometry(type, 1300 + i, 40);
+    const mat = makeStoneMaterial(type, 1300 + i);
+    mat.userData.uniforms.uScale.value = size;
+    mat.userData.uniforms.uGroundY.value = pond.level;
+    const m = new THREE.Mesh(g, mat);
+    m.scale.setScalar(size);
+    m.position.set(x, pond.floor - 0.03, z);
+    m.rotation.y = rng() * Math.PI * 2;
+    m.castShadow = true; m.receiveShadow = true;
+    group.add(m);
+  });
+
+  // ---- lily pads ----
+  const padMat = new THREE.MeshStandardMaterial({ color: new THREE.Color('#2f4a1c'), roughness: 0.45, metalness: 0, side: THREE.DoubleSide });
+  const padGeo = new THREE.CircleGeometry(1, 28, 0.25, Math.PI * 2 - 0.25).rotateX(-Math.PI / 2);
+  const pads = new THREE.InstancedMesh(padGeo, padMat, 26);
+  const pd = new THREE.Object3D();
+  const clusters = [[-5.3, 3.4], [4.9, -4.3], [-5.6, -2.2], [5.6, 1.0]];
+  const col = new THREE.Color();
+  for (let i = 0; i < 26; i++) {
+    const [cx, cz] = clusters[i % clusters.length];
+    const a = rng() * Math.PI * 2, r = Math.sqrt(rng()) * 0.55;
+    const s2 = 0.08 + rng() * 0.09;
+    pd.position.set(cx + Math.cos(a) * r, pond.level + 0.004 + rng() * 0.002, cz + Math.sin(a) * r);
+    pd.rotation.set(0, rng() * Math.PI * 2, 0);
+    pd.scale.set(s2, 1, s2);
+    pd.updateMatrix();
+    pads.setMatrixAt(i, pd.matrix);
+    pads.setColorAt(i, col.setHSL(0.24 + rng() * 0.05, 0.45, 0.16 + rng() * 0.08));
   }
+  pads.receiveShadow = true; pads.castShadow = true;
+  group.add(pads);
 
   // ---- earthen walls with a tiled cap ----
   const plaster = makePlasterMaterial();
@@ -131,16 +182,18 @@ export function buildSurroundings(scene, { bedW, bedD }) {
     w.rotation.y = rotY;
     group.add(w);
   };
-  const backZ = -hd - 0.95;
-  addWall(0, backZ, bedW + 2.6, 0);
-  addWall(-hw - 1.05, (backZ + hd + 0.6) / 2 - 0.15, hd * 2 + 1.75, Math.PI / 2);
-  addWall(hw + 1.05, (backZ + hd + 0.6) / 2 - 0.15, hd * 2 + 1.75, -Math.PI / 2);
+  const backZ = pond.z0 - 1.2;
+  const sideX = pond.x1 + 1.3;
+  const frontZ = pond.z1 + 0.9;
+  addWall(0, backZ, sideX * 2 + 0.35, 0);
+  addWall(-sideX, (backZ + frontZ) / 2, frontZ - backZ, Math.PI / 2);
+  addWall(sideX, (backZ + frontZ) / 2, frontZ - backZ, -Math.PI / 2);
 
   // ---- engawa veranda in the foreground ----
   const wood = makeWoodMaterial({ axis: 'x', weather: 0.55, tint: '#6f5a46', dark: '#3e3025', grey: '#76716a' });
-  const deckY = 0.42, deckZ0 = stripZ1 + 0.05, deckDepth = 1.5;
+  const deckY = 0.42, deckZ0 = pond.z1 - 0.75, deckDepth = 1.6;
   const plankW = 0.145, nPlanks = Math.floor(deckDepth / plankW);
-  const plankGeo = new THREE.BoxGeometry(12, 0.035, plankW - 0.012, 1, 1, 1);
+  const plankGeo = new THREE.BoxGeometry(sideX * 2, 0.035, plankW - 0.012, 1, 1, 1);
   const planks = new THREE.InstancedMesh(plankGeo, wood, nPlanks);
   const d = new THREE.Object3D();
   for (let i = 0; i < nPlanks; i++) {
@@ -151,19 +204,20 @@ export function buildSurroundings(scene, { bedW, bedD }) {
   }
   planks.castShadow = true; planks.receiveShadow = true;
   group.add(planks);
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(12, 0.16, 0.12), makeWoodMaterial({ axis: 'x', weather: 0.6, tint: '#6d5a48' }));
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(sideX * 2, 0.16, 0.12), makeWoodMaterial({ axis: 'x', weather: 0.6, tint: '#6d5a48' }));
   beam.position.set(0, deckY - 0.115, deckZ0 + 0.06);
   beam.castShadow = true; beam.receiveShadow = true;
   group.add(beam);
   const postMat = makeWoodMaterial({ axis: 'y', weather: 0.55, tint: '#6d5a48' });
   const fstoneMat = makeStoneMaterial('granite', 77, { lichen: 0.6 });
-  for (let x = -5.5; x <= 5.6; x += 1.8) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, deckY - 0.2, 0.1), postMat);
-    post.position.set(x, (deckY - 0.2) / 2 + 0.04, deckZ0 + 0.15);
+  for (let x = -6.3; x <= 6.4; x += 1.8) {
+    const postH = deckY - 0.2 - pond.floor;
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, postH, 0.1), postMat);
+    post.position.set(x, pond.floor + postH / 2, deckZ0 + 0.15);
     post.castShadow = true; group.add(post);
     const fs = new THREE.Mesh(makeStoneGeometry('flat', 900 + Math.round(x * 10), 20), fstoneMat);
     fs.scale.setScalar(0.28);
-    fs.position.set(x, -0.04, deckZ0 + 0.15);
+    fs.position.set(x, pond.floor - 0.02, deckZ0 + 0.15);
     fs.castShadow = true; fs.receiveShadow = true;
     group.add(fs);
   }
